@@ -14,6 +14,26 @@ export type Pay =
 
 export type Flag = { label: string; status: "ok" | "blocks" | "needs_your_check" | "check" };
 
+// How much a job resembles the jobs I've applied to (0-100); "strong" = at or above the "like mine" bar.
+export type Likeness = {
+  score: number;
+  strong: boolean;
+  like: { id: number; title: string; company: string } | null;
+  reasons: string[];
+};
+export type CareersLinks = { careers: string | null; early_careers: string | null; note: string | null; checked: string | null };
+export type RadarRole = {
+  id: number; title: string; location: string | null; early_career: boolean; likeness: number | null;
+  like: string | null; recommendation: Recommendation | null; score: number | null; posted_at: string | null;
+};
+export type Radar = {
+  like_min: number;
+  more_at: { company_id: number; company: string; applications: number; careers: CareersLinks | null; roles: RadarRole[] }[];
+  keep_eyes_on: {
+    company_id: number; company: string; past_roles: number; applied: number; early_career: number; last_seen: string;
+    titles: string[]; still_open_applied: number; careers: CareersLinks | null;
+  }[];
+};
 export type JobRow = {
   id: number;
   other_locations: number; // same company + title posted elsewhere (collapsed in the list)
@@ -38,6 +58,7 @@ export type JobRow = {
   is_active: boolean;
   closed_at: string | null;
   is_new: boolean; // first found in the last 2 days
+  likeness?: Likeness | null; // in list rows and job detail
 };
 
 export type Explanation = {
@@ -71,6 +92,8 @@ export type JobDetail = JobRow & {
     events: { from: Status | null; to: Status; at: string; note: string | null; reasons: string[] }[];
   };
   sources: { kind: string; ref: string | null; url: string | null; first_seen_at: string }[];
+  careers: CareersLinks | null;
+  more_at_company: { id: number; title: string; location: string | null; early_career: boolean; likeness: number }[];
 };
 
 export type Settings = {
@@ -209,6 +232,7 @@ export const api = {
   rescore: () => request<ScoreState>("/score", { method: "POST" }),
   dashboard: () => request<Dashboard>("/dashboard"),
   hub: () => request<HubLink[]>("/hub"),
+  radar: () => request<Radar>("/radar"),
   encouragement: () => request<string[]>("/encouragement"),
   updates: () => request<Updates>("/updates"),
   skipFeedback: () => request<SkipFeedback>("/skip-feedback"),

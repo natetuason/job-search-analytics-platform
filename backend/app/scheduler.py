@@ -23,6 +23,7 @@ from sqlalchemy.orm import Session
 from app.config import get_settings
 from app.db import get_sessionmaker
 from app.freshness import expire_unlisted
+from app.discovery import discover_boards, discovered_boards
 from app.ingestion.batch import load_adzuna, load_companies, load_lists, load_sheets, run_adzuna, run_boards, run_lists, run_sheets
 from app.log import configure_logging, redact
 from app.models import Job, JobScore, JobStatus, ScheduledRun, UserSettings
@@ -82,8 +83,14 @@ def _update(session: Session, trigger: str, out: Callable[[str], None]) -> Sched
         boards = load_companies(cfg_dir / "companies.yaml")
         sheets = load_sheets(cfg_dir / "sheets.yaml")
         lists = load_lists(cfg_dir / "lists.yaml")
+        boards += discovered_boards(session, boards)  # public boards found from apply links (app/discovery.py)
         failed = run_boards(session, boards, out) + run_sheets(session, sheets, out) + run_lists(session, lists, out)
         total = len(boards) + len(sheets) + len(lists)
+        # New jobs from lists may link to boards not fetched yet: find them and fetch them in full now.
+        new_boards = discover_boards(session, out=out)
+        if new_boards:
+            failed += run_boards(session, new_boards, out)
+            total += len(new_boards)
         if sched.run_adzuna:
             adzuna = load_adzuna(cfg_dir / "adzuna.yaml")
             failed += run_adzuna(session, adzuna, None, out)

@@ -24,9 +24,13 @@ from app.backlog import APPLIED, write_backlog
 from app.config import get_settings
 from app.feedback import REASON_LABEL, skip_feedback
 from app.db import get_session, get_sessionmaker
+from app.careers_check import careers_to_check
 from app.hub import load_hub
+from app.likeness import (
+    LIKE_MIN, MORE_AT_MIN, careers_links, keep_eyes_on, more_at_applied_companies, refresh_likeness,
+)
 from app.models import (
-    Company, IngestionRun, Job, JobScore, JobSource, JobStatus, ResumeVersion, ScheduledRun, StatusEvent, UserSettings,
+    Company, IngestionRun, Job, JobLikeness, JobScore, JobSource, JobStatus, ResumeVersion, ScheduledRun, StatusEvent, UserSettings,
 )
 from app.models.enums import JOB_STATUSES, RECOMMENDATIONS, SKIP_REASONS, TIERS
 from app.scheduler import next_due, run_update
@@ -92,8 +96,12 @@ def _job_row(score: JobScore, job: Job, company: Company, status: JobStatus | No
     }
 
 
+# How much a job resembles my applications (app/likeness.py); NULL when it isn't compared (tracked, senior, ...).
+_LIKENESS = select(JobLikeness.score).where(JobLikeness.job_id == Job.id).correlate(Job).scalar_subquery()
+
+
 def _jobs_query(rec: list[str] | None, tier: list[str] | None, status: list[str] | None, loc: list[str] | None,
-                q: str | None, rotational: bool | None) -> Select:
+                q: str | None, rotational: bool | None, like_mine: bool | None = None) -> Select:
     stmt = (select(JobScore, Job, Company, JobStatus)
             .join(Job, Job.id == JobScore.job_id).join(Company, Company.id == Job.company_id)
             .outerjoin(JobStatus, JobStatus.job_id == Job.id)
@@ -114,13 +122,19 @@ def _jobs_query(rec: list[str] | None, tier: list[str] | None, status: list[str]
         stmt = stmt.where(or_(Job.title.ilike(like), Company.name.ilike(like), Job.location_raw.ilike(like)))
     if rotational:
         stmt = stmt.where(JobScore.explanation["rotational"].as_boolean().is_(True))
+    if like_mine:
+        stmt = stmt.where(_LIKENESS >= LIKE_MIN)
     return stmt
 
 
+# "Best for you": the match score plus up to 10 points for resembling my applications (likeness 40 -> +0, 100 -> +10).
+FOR_YOU_BOOST = func.greatest(func.coalesce(_LIKENESS, 0) - 40, 0) / 6
 _SORTS = {
+    "foryou": ((JobScore.score + FOR_YOU_BOOST).desc(), Job.posted_at.desc().nulls_last()),
     "score": (JobScore.score.desc(), Job.posted_at.desc().nulls_last()),
     "posted": (Job.posted_at.desc().nulls_last(), JobScore.score.desc()),
     "found": (Job.first_seen_at.desc(), JobScore.score.desc()),
+    "like": (_LIKENESS.desc().nulls_last(), JobScore.score.desc()),
 }
 
 
@@ -142,11 +156,11 @@ def _group_same_role(stmt: Select) -> Select:
 class JobFilters:
     def __init__(self, rec: str | None = "apply,maybe", tier: str | None = None, status: str | None = None,
                  location: str | None = None, q: str | None = Query(None, max_length=200),
-                 rotational: bool | None = None, sort: Literal["score", "posted", "found"] = "score",
-                 group: bool = True):
+                 rotational: bool | None = None, like: bool | None = None,
+                 sort: Literal["foryou", "score", "posted", "found", "like"] = "foryou", group: bool = True):
         stmt = _jobs_query(_csv_param(rec, RECOMMENDATIONS, "rec"), _csv_param(tier, TIERS, "tier"),
                            _csv_param(status, JOB_STATUSES, "status"),
-                           _csv_param(location, LOCATION_CLASSES, "location"), q, rotational)
+                           _csv_param(location, LOCATION_CLASSES, "location"), q, rotational, like)
         statuses = _csv_param(status, JOB_STATUSES, "status")
         if group and statuses:
             # Once I've acted on one city's posting of a role, its other cities follow it out of (or into) a view.
@@ -165,7 +179,32 @@ def list_jobs(filters: JobFilters = Depends(), limit: int = Query(50, ge=1, le=5
               session: Session = Depends(get_session)) -> dict[str, Any]:
     total = session.scalar(select(func.count()).select_from(filters.stmt.subquery()))
     rows = session.execute(filters.stmt.order_by(*filters.order).limit(limit).offset(offset)).all()
-    return {"total": total, "items": [_job_row(*r) for r in rows]}
+    return {"total": total, "items": _with_likeness(session, [_job_row(*r) for r in rows])}
+
+
+def _likeness_out(lk: JobLikeness, like: tuple[str, str] | None) -> dict[str, Any]:
+    return {"score": float(lk.score), "like": {"id": lk.like_job_id, "title": like[0], "company": like[1]} if like else None,
+            "reasons": lk.reasons, "strong": float(lk.score) >= LIKE_MIN}
+
+
+def _with_likeness(session: Session, items: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Adds "likeness" (or None) to each job row: how much it resembles my applications, and which one."""
+    found = {lk.job_id: lk for lk in session.scalars(
+        select(JobLikeness).where(JobLikeness.job_id.in_([i["id"] for i in items])))}
+    like_ids = {lk.like_job_id for lk in found.values() if lk.like_job_id}
+    likes = {jid: (title, company) for jid, title, company in session.execute(
+        select(Job.id, Job.title, Company.name).join(Company, Company.id == Job.company_id)
+        .where(Job.id.in_(like_ids)))} if like_ids else {}
+    for item in items:
+        lk = found.get(item["id"])
+        item["likeness"] = _likeness_out(lk, likes.get(lk.like_job_id)) if lk else None
+    return items
+
+
+@router.get("/radar")
+def radar(session: Session = Depends(get_session)) -> dict[str, Any]:
+    """Home-page sections: more roles at companies I've applied to, and companies to keep an eye on."""
+    return {"like_min": LIKE_MIN, "more_at": more_at_applied_companies(session), "keep_eyes_on": keep_eyes_on(session)}
 
 
 @router.get("/jobs/{job_id}")
@@ -178,6 +217,22 @@ def job_detail(job_id: int, session: Session = Depends(get_session)) -> dict[str
     events = session.scalars(select(StatusEvent).where(StatusEvent.job_id == job_id).order_by(StatusEvent.at.desc()))
     sources = session.scalars(select(JobSource).where(JobSource.job_id == job_id).order_by(JobSource.first_seen_at))
     resume = session.get(ResumeVersion, status.resume_version_id) if status and status.resume_version_id else None
+    others = session.execute(
+        select(Job.id, Job.title, Job.location_raw, Job.is_early_career_program, JobLikeness.score)
+        .join(JobLikeness, JobLikeness.job_id == Job.id)
+        .outerjoin(JobScore, (JobScore.job_id == Job.id) & (JobScore.scorer == SCORER))
+        .where(Job.company_id == job.company_id, Job.id != job.id, func.lower(Job.title) != job.title.lower(),
+               # same rule as the home page's "More at companies you've applied to"
+               (JobLikeness.score >= MORE_AT_MIN)
+               | (Job.is_early_career_program.is_(True) & JobScore.recommendation.in_(("apply", "maybe"))))
+        .order_by(Job.is_early_career_program.desc(), JobLikeness.score.desc()).limit(20)).all()
+    more_at_company, seen = [], set()
+    for oid, title, loc, early, lscore in others:
+        if title.lower() not in seen and len(more_at_company) < 6:
+            seen.add(title.lower())
+            more_at_company.append({"id": oid, "title": title, "location": loc, "early_career": early,
+                                    "likeness": float(lscore)})
+    row = _with_likeness(session, [{"id": job.id}])[0]
     return {
         **(_job_row(score, job, job.company, status) if score else
            {"id": job.id, "title": job.title, "company": job.company.name, "location": job.location_raw,
@@ -199,6 +254,9 @@ def job_detail(job_id: int, session: Session = Depends(get_session)) -> dict[str
         },
         "sources": [{"kind": s.source_kind, "ref": s.source_ref, "url": s.source_url,
                      "first_seen_at": s.first_seen_at.isoformat()} for s in sources],
+        "likeness": row["likeness"],
+        "careers": careers_links(job.company),
+        "more_at_company": more_at_company,
     }
 
 
@@ -218,6 +276,19 @@ def _refresh_backlog(factory: Callable[[], Session]) -> None:
             write_backlog(session, settings.config_dir, settings.private_dir, settings.backlog_dir)
     except Exception:  # the status is saved either way; `python -m app.cli backlog` regenerates by hand
         logger.exception("backlog refresh failed")
+
+
+_likeness_lock = threading.Lock()
+
+
+def _refresh_likeness(factory: Callable[[], Session]) -> None:
+    """Tracked jobs drop out of the comparison, and applications change what "like mine" means."""
+    settings = get_settings()
+    try:
+        with _likeness_lock, factory() as session:
+            refresh_likeness(session, settings.config_dir, settings.private_dir)
+    except Exception:  # the status is saved either way; the next scoring run recomputes
+        logger.exception("likeness refresh failed")
 
 
 @router.put("/jobs/{job_id}/status")
@@ -250,6 +321,8 @@ def set_status(job_id: int, body: StatusUpdate, tasks: BackgroundTasks, session:
     session.commit()
     if body.status in APPLIED or previous in APPLIED:
         tasks.add_task(_refresh_backlog, factory)  # applications.md / .csv / rollup.md
+    if previous != body.status:
+        tasks.add_task(_refresh_likeness, factory)
     return {"job_id": job_id, "status": row.status, "applied_at": row.applied_at.isoformat() if row.applied_at else None}
 
 
@@ -594,5 +667,7 @@ def encouragement() -> list[str]:
 # ---------- apply hub ----------
 
 @router.get("/hub")
-def hub() -> list[dict[str, Any]]:
-    return [vars(link) for link in load_hub(get_settings().config_dir / "apply_hub.yaml", get_settings().private_dir / "apply_hub.yaml")]
+def hub(session: Session = Depends(get_session)) -> list[dict[str, Any]]:
+    """Companies I care about that the app can't fetch (careers links to check), then config/apply_hub.yaml."""
+    links = load_hub(get_settings().config_dir / "apply_hub.yaml", get_settings().private_dir / "apply_hub.yaml")
+    return [vars(link) for link in careers_to_check(session, links) + links]

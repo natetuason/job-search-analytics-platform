@@ -6,6 +6,7 @@ import { useCallback, useEffect, useState } from "react";
 import {
   api, shortDate, STATUS_LABEL, STATUSES, type JobDetail as Detail, type SkipReason, type Status,
 } from "@/lib/api";
+import { LikeNote } from "@/components/JobsList";
 import { SkipReasonDialog } from "@/components/SkipReasonDialog";
 import {
   ApplyButton, Card, cx, ErrorBox, errorText, FlagChips, Loading, PayText, RecBadge, ScorePill, TierBadge, useResource, STATUS_STYLE, StatusBadge,
@@ -51,6 +52,7 @@ export function JobDetail() {
           <ApplyButton url={job.apply_url} className="px-4 py-2" />
         </div>
         {ex && <p className="mt-3 text-sm">{ex.summary}</p>}
+        {job.likeness?.strong && <div className="mt-2"><LikeNote likeness={job.likeness} /></div>}
       </Card>
 
       <div className="grid gap-4 lg:grid-cols-3">
@@ -65,6 +67,7 @@ export function JobDetail() {
         </div>
         <div className="space-y-4">
           <Tracker job={job} onSaved={load} />
+          <AtThisCompany job={job} />
           <Card>
             <h2 className="mb-2 font-semibold">Where it was found</h2>
             <ul className="space-y-1 text-sm">
@@ -279,6 +282,45 @@ function Tracker({ job, onSaved }: { job: Detail; onSaved: () => void }) {
             ))}
           </ul>
         </div>
+      )}
+    </Card>
+  );
+}
+
+function AtThisCompany({ job }: { job: Detail }) {
+  const links = job.careers;
+  if (!links && job.more_at_company.length === 0) return null;
+  return (
+    <Card>
+      <h2 className="mb-2 font-semibold">More at {job.company}</h2>
+      {links && (
+        <div className="mb-2 space-y-1 text-sm">
+          <p className="flex flex-wrap gap-x-3">
+            {links.early_careers && (
+              <a className="text-teal-700 underline dark:text-teal-300" href={links.early_careers} target="_blank" rel="noreferrer">
+                Early careers page ↗
+              </a>
+            )}
+            {links.careers && (
+              <a className="underline" href={links.careers} target="_blank" rel="noreferrer">Careers site ↗</a>
+            )}
+          </p>
+          {links.note && <p className="text-xs text-zinc-500">{links.note}</p>}
+          {links.checked && <p className="text-xs text-zinc-400">Looked up {shortDate(`${links.checked}T12:00:00`)}</p>}
+        </div>
+      )}
+      {job.more_at_company.length > 0 && (
+        <>
+          <p className="mb-1 text-xs text-zinc-500">Other open roles here that look like your applications:</p>
+          <ul className="space-y-1 text-sm">
+            {job.more_at_company.map((r) => (
+              <li key={r.id}>
+                <Link href={`/jobs/${r.id}`} className="hover:underline">{r.title}</Link>
+                {r.early_career && <span className="ml-1 text-xs text-teal-700 dark:text-teal-300">early career</span>}
+              </li>
+            ))}
+          </ul>
+        </>
       )}
     </Card>
   );

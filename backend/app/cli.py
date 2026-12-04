@@ -1,7 +1,8 @@
 """Command line.
 
   python -m app.cli ingest all                       # boards + sheets + lists from config/
-  python -m app.cli ingest boards                    # config/companies.yaml only
+  python -m app.cli ingest boards                    # config/companies.yaml + boards found from apply links
+  python -m app.cli discover-boards                  # look for more public boards now, and fetch what's found
   python -m app.cli ingest sheets                    # config/sheets.yaml only
   python -m app.cli ingest lists                     # config/lists.yaml only (public GitHub job lists)
   python -m app.cli ingest adzuna [--max-calls N]    # config/adzuna.yaml (paid calls; capped)
@@ -27,6 +28,7 @@ from sqlalchemy import select
 from app.backlog import write_backlog
 from app.config import get_settings
 from app.db import get_sessionmaker
+from app.discovery import discover_boards, discovered_boards
 from app.hub import load_hub
 from app.ingestion.batch import (
     BOARD_SOURCES, BoardConfig, ListConfig, SheetConfig, load_adzuna, load_companies, load_lists, load_sheets,
@@ -65,6 +67,8 @@ def cmd_ingest(args, parser) -> int:
             boards = [BoardConfig(args.name or args.ref, args.source, args.ref)]
 
     with get_sessionmaker()() as session:
+        if args.source in ("all", "boards"):
+            boards += discovered_boards(session, boards)
         failures = run_boards(session, boards) + run_sheets(session, sheets) + run_lists(session, lists)
     total = len(boards) + len(sheets) + len(lists)
     print(f"\n{total - failures}/{total} sources succeeded")
@@ -103,6 +107,15 @@ def cmd_add_link(args) -> int:
     how = f"details loaded from {result.fetched_from}" if result.fetched_from else "details as entered"
     print(f"{'added' if result.created else 'already tracked'}: job #{result.job_id} ({how})")
     return 0
+
+
+def cmd_discover_boards(_args) -> int:
+    configure_logging("WARNING")
+    with get_sessionmaker()() as session:
+        found = discover_boards(session)
+        failures = run_boards(session, found)
+    print(f"\n{len(found)} new board(s) found; {len(found) - failures} fetched. Run `score` to rank their jobs.")
+    return 1 if found and failures == len(found) else 0
 
 
 def cmd_find_links(_args) -> int:
@@ -209,6 +222,7 @@ def main(argv: list[str] | None = None) -> int:
     sub.add_parser("find-links", help="print job links found in text on stdin")
     sub.add_parser("hub", help="print the apply hub: sites I check by hand")
     sub.add_parser("score", help="enrich and score all active jobs")
+    sub.add_parser("discover-boards", help="find public job boards from apply links and fetch them")
     sub.add_parser("backlog", help="regenerate backlog/ (applications.md, .csv, rollup.md) from applied jobs")
     p_top = sub.add_parser("top", help="print the ranked list")
     p_top.add_argument("--n", type=int, default=25)
@@ -226,6 +240,8 @@ def main(argv: list[str] | None = None) -> int:
         return cmd_hub(args)
     if args.command == "score":
         return cmd_score(args)
+    if args.command == "discover-boards":
+        return cmd_discover_boards(args)
     if args.command == "backlog":
         return cmd_backlog(args)
     if args.command == "top":

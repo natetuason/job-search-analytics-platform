@@ -129,6 +129,15 @@ _EARLY = re.compile(
     r"early[- ]career|early talent|campus|class of 202[67]|202[67] (?:start|graduates?)|junior|\bjr\.?\b|"
     r"analyst program|associate program|development program|rotational|rotation program|leadership program|"
     r"0\s*(?:-|–|to)\s*[12]\s*years|no experience required|fresh graduates?", re.I)
+# Descriptions need stronger phrases than titles: "mentor junior engineers", "our campus", "rotational shifts" and
+# "Account Development program" describe the team or the job's duties, not who can apply.
+_EARLY_DESC = re.compile(
+    r"new grad|new graduate|recent grad|university grad|college grad|graduate program|graduate scheme|"
+    r"early[- ]career (?:program|professional|candidate|hire|role|position|opportunit|talent)|"
+    r"(?:is an?|this) entry[- ]level (?:role|position|opportunity)|entry[- ]level (?:role|position|opportunit)|"
+    r"class of 202[67]|202[67] (?:start|graduates?)|analyst program|associate program|"
+    r"leadership development program|rotational (?:program|development)|"
+    r"0\s*(?:-|–|to)\s*[12]\s*years|no experience required|fresh graduates?", re.I)
 _ROTATIONAL = re.compile(r"rotational|rotation program|rotations? (?:across|through)|leadership development program|"
                          r"\bldp\b|development program", re.I)
 
@@ -150,9 +159,12 @@ def seniority(title: str) -> str | None:
 
 
 def early_career(title: str, description: str | None) -> bool:
+    """True when the title says so, or the description says the role is for new grads. Never for senior titles."""
+    if seniority(title) == "senior":
+        return False
     if _EARLY.search(title):
         return True
-    return bool(description and _EARLY.search(description[:3000]))
+    return bool(description and _EARLY_DESC.search(description[:3000]))
 
 
 def rotational(title: str, description: str | None) -> bool:

@@ -44,6 +44,13 @@ class Company(TimestampMixin, Base):
     ats_type: Mapped[str | None] = mapped_column(String(20))
     ats_token: Mapped[str | None] = mapped_column(String(255))
     careers_url: Mapped[str | None] = mapped_column(Text)
+    # Careers-page links I look up by hand (data/private/careers.yaml), synced on every refresh.
+    early_careers_url: Mapped[str | None] = mapped_column(Text)
+    careers_note: Mapped[str | None] = mapped_column(Text)
+    careers_checked_at: Mapped[date | None] = mapped_column(Date)
+    # Public job board found from the company's own apply links (app/discovery.py); fetched in full every refresh.
+    board_checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    board_discovered_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
 
     jobs: Mapped[list["Job"]] = relationship(back_populates="company")
 

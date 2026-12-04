@@ -110,6 +110,8 @@ companies:
   - { name: Celonis,         ats: greenhouse, token: celonis }        # 29 (process mining; SAP-adjacent)
   - { name: Verkada,         ats: greenhouse, token: verkada }        # 17
   - { name: AlphaSense,      ats: greenhouse, token: alphasense }     # 34
+  - { name: Addepar,         ats: greenhouse, token: addepar1 }       # 119 (checked 2026-12-01)
+  - { name: Artefact,        ats: greenhouse, token: artefact }       # 82, data & AI consulting (checked 2026-12-01)
   - { name: Cockroach Labs,  ats: greenhouse, token: cockroachlabs }  # 4
   - { name: Olo,             ats: lever,      token: olo }            # 2
   - { name: Notion,          ats: ashby,      token: notion }         # 15

@@ -1,11 +1,15 @@
 import { Suspense } from "react";
+import { CompanyRadar } from "@/components/CompanyRadar";
 import { JobsList } from "@/components/JobsList";
 import { Loading } from "@/components/ui";
 
 export default function Home() {
   return (
-    <Suspense fallback={<Loading />}>
-      <JobsList />
-    </Suspense>
+    <div className="space-y-8">
+      <Suspense fallback={<Loading />}>
+        <JobsList />
+      </Suspense>
+      <CompanyRadar />
+    </div>
   );
 }

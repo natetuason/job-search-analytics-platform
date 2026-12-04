@@ -31,7 +31,10 @@ const RECS = [
 function apiParams(sp: URLSearchParams): URLSearchParams {
   const view = (sp.get("view") as View) in VIEWS ? (sp.get("view") as View) : "todo";
   const p = new URLSearchParams();
-  p.set("rec", sp.get("rec") ?? "apply,maybe");
+  const like = sp.get("like") === "1";
+  // "Like my applications" looks past the scorer: by default it includes jobs the scorer skipped.
+  p.set("rec", sp.get("rec") ?? (like ? "" : "apply,maybe"));
+  if (like) p.set("like", "true");
   if (VIEWS[view].status) p.set("status", VIEWS[view].status);
   for (const key of ["location", "q", "sort", "group"]) {
     const v = sp.get(key);
@@ -110,7 +113,8 @@ export function JobsList() {
         <div>
           <h1 className="text-xl font-semibold">Jobs to Apply To</h1>
           <p className="text-sm text-zinc-500">
-            Ranked by match score. The tier is a label for fit, not a chance of an interview. You apply yourself.
+            Ranked by match score, with a boost for roles like the ones you&apos;ve applied to. The tier is a label
+            for fit, not a chance of an interview. You apply yourself.
           </p>
         </div>
         <a href={`/api/export.csv?${key}`}
@@ -135,7 +139,8 @@ export function JobsList() {
             aria-label="Search" className={cx(select, "w-56")} />
           <button className={select}>Search</button>
         </form>
-        <select aria-label="Recommendation" className={select} value={sp.get("rec") ?? "apply,maybe"}
+        <select aria-label="Recommendation" className={select}
+          value={sp.get("rec") ?? (sp.get("like") === "1" ? "" : "apply,maybe")}
           onChange={(e) => setParam("rec", e.target.value)}>
           {RECS.map((r) => <option key={r.value} value={r.value}>{r.label}</option>)}
         </select>
@@ -145,16 +150,24 @@ export function JobsList() {
           <option value="preferred,remote">NYC / NJ + remote</option>
           {(Object.keys(LOCATION_LABEL) as LocationClass[]).map((l) => <option key={l} value={l}>{LOCATION_LABEL[l]}</option>)}
         </select>
-        <select aria-label="Sort" className={select} value={sp.get("sort") ?? "score"}
-          onChange={(e) => setParam("sort", e.target.value === "score" ? null : e.target.value)}>
-          <option value="score">Best match</option>
+        <select aria-label="Sort" className={select} value={sp.get("sort") ?? "foryou"}
+          onChange={(e) => setParam("sort", e.target.value === "foryou" ? null : e.target.value)}>
+          <option value="foryou">Best for you</option>
+          <option value="score">Best match score</option>
           <option value="posted">Newest posted</option>
           <option value="found">Newest found</option>
+          <option value="like">Most like my applications</option>
         </select>
         <label className="flex items-center gap-1.5 text-sm">
           <input type="checkbox" checked={sp.get("rotational") === "1"}
             onChange={(e) => setParam("rotational", e.target.checked ? "1" : null)} />
           Rotational programs only
+        </label>
+        <label className="flex items-center gap-1.5 text-sm"
+          title="Open roles that resemble the jobs you've applied to: title, role type, early-career and location">
+          <input type="checkbox" checked={sp.get("like") === "1"}
+            onChange={(e) => setParam("like", e.target.checked ? "1" : null)} />
+          Like my applications
         </label>
         {total !== null && <span className="ml-auto text-sm text-zinc-500">{total.toLocaleString()} {total === 1 ? "job" : "jobs"}</span>}
       </div>
@@ -212,6 +225,7 @@ function JobItem({ job }: { job: JobRow }) {
             </p>
           )}
           <p className="text-sm"><PayText pay={job.pay} /></p>
+          {job.likeness?.strong && <LikeNote likeness={job.likeness} />}
           <FlagChips flags={job.flags} hideOk />
         </div>
         <div className="flex w-full shrink-0 items-start gap-2 sm:w-auto sm:flex-col sm:items-end">
@@ -221,5 +235,19 @@ function JobItem({ job }: { job: JobRow }) {
         </div>
       </div>
     </li>
+  );
+}
+
+export function LikeNote({ likeness }: { likeness: NonNullable<JobRow["likeness"]> }) {
+  return (
+    <p className="text-xs text-indigo-700 dark:text-indigo-300" title={likeness.reasons.join(" · ")}>
+      <span className="rounded bg-indigo-50 px-1.5 py-0.5 font-medium dark:bg-indigo-950">
+        Like your applications · {Math.round(likeness.score)}
+      </span>
+      {likeness.like && (
+        <> similar to <Link className="underline" href={`/jobs/${likeness.like.id}`}>
+          {likeness.like.title}</Link> at {likeness.like.company}</>
+      )}
+    </p>
   );
 }

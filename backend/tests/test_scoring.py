@@ -55,6 +55,11 @@ def facts(**over) -> JobFacts:
     ("Remote - US", "remote"), ("Chicago, IL", "secondary"), ("San Francisco HQ", "secondary"),
     ("Albany, NY", "other"), ("Austin, TX", "other"), ("Toronto, ON, Canada", "foreign"),
     ("Austin, TX; Jersey City, NJ", "preferred"), (None, "other"),
+    # Shapes the parser leaves as one bare city string.
+    ("Remote in USA", "remote"), ("Remote in the US", "remote"), ("Massachusetts - Boston", "secondary"),
+    ("Wisconsin - Madison", "other"), ("SF", "secondary"), ("Hub - San Francisco", "secondary"),
+    ("Pune", "foreign"), ("United Kingdom - London", "foreign"), ("Spain - Barcelona", "foreign"),
+    ("Remote - London", "foreign"),
 ])
 def test_location_classes(raw, expected) -> None:
     assert classify(parse_locations(raw), PREFERRED, SECONDARY) == expected

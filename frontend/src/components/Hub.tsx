@@ -39,8 +39,10 @@ export function Hub() {
       <div>
         <h1 className="text-xl font-semibold">Apply hub</h1>
         <p className="text-sm text-zinc-500">
-          Places the app doesn&apos;t fetch (their terms or Workday sites). Check them by hand. Searches are pre-filtered
-          to entry level, full time, past week. Edit the list in <code>config/apply_hub.yaml</code>.
+          Places the app doesn&apos;t fetch (their terms, Workday or custom career sites). Check them by hand.
+          &ldquo;Careers to check&rdquo; is built from your applications and best matches and links each company&apos;s
+          own job search or careers page. Searches are pre-filtered to entry level, full time, past week. Edit the
+          rest in <code>config/apply_hub.yaml</code>.
         </p>
       </div>
       <div className="grid gap-4 md:grid-cols-2">

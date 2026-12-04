@@ -153,6 +153,8 @@ def score_all(session: Session, config_dir: Path, profile_path: Path) -> RunSumm
         ))
     # Scores for jobs that are no longer active are left in place; the UI filters on is_active.
     session.commit()
+    from app.likeness import refresh_likeness  # local import: likeness builds on the scores written above
+    refresh_likeness(session, config_dir, profile_path.parent)
     summary = RunSummary(len(rows), pay_parsed, estimated, counts)
     logger.info("scoring finished", extra={"fields": vars(summary)})
     return summary

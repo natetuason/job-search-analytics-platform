@@ -77,3 +77,19 @@ def _no_real_backlog(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
 
     monkeypatch.setattr(get_settings(), "backlog_dir", tmp_path / "backlog")
     monkeypatch.setattr(api, "_refresh_backlog", lambda factory: None)
+    monkeypatch.setattr(api, "_refresh_likeness", lambda factory: None)  # reads data/private/careers.yaml
+
+
+@pytest.fixture(autouse=True)
+def _no_board_discovery_network(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Board discovery never calls a real job board in tests (tests pass their own fake clients)."""
+    import app.discovery as discovery
+
+    class Offline:
+        def __init__(self) -> None:
+            pass
+
+        def fetch(self, ref, company_name=None):
+            raise RuntimeError("no network in tests")
+
+    monkeypatch.setattr(discovery, "BOARD_SOURCES", {k: Offline for k in ("greenhouse", "lever", "ashby")})

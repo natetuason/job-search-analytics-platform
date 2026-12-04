@@ -32,3 +32,20 @@ class JobScore(Base):
     explanation: Mapped[dict[str, Any]] = mapped_column(JSONB)
     hard_flags: Mapped[list[dict[str, Any]]] = mapped_column(JSONB, server_default="[]")
     computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
+
+
+class JobLikeness(Base):
+    """How much an active job resembles the jobs I've applied to (0-100), and the closest application.
+
+    Recomputed after every scoring run and whenever I mark a job applied. Separate from the match score:
+    it ranks and labels jobs, it never changes Apply/Maybe/Skip.
+    """
+
+    __tablename__ = "job_likeness"
+    __table_args__ = (CheckConstraint("score >= 0 AND score <= 100", name="score_range"),)
+
+    job_id: Mapped[int] = mapped_column(ForeignKey("jobs.id", ondelete="CASCADE"), primary_key=True)
+    score: Mapped[Decimal] = mapped_column(Numeric(5, 1), index=True)
+    like_job_id: Mapped[int | None] = mapped_column(ForeignKey("jobs.id", ondelete="SET NULL"))
+    reasons: Mapped[list[str]] = mapped_column(JSONB, server_default="[]")
+    computed_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), server_default=func.now())
